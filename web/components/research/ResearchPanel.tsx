@@ -83,7 +83,9 @@ export function ResearchPanel({ r, lab, params, msPerRun, meta, partial, dataNot
     return (
       <div className="sheet sheet-pad stack" {...hard}>
         <h2 className="h3">Research</h2>
-        <p className="small muted">{r.strategy === 'fourleg'
+        <p className="small muted">{r.strategy === 'momentum'
+          ? 'Regimes, robustness and the optimisation lab cover the two intraday NIFTY strategies, which run through the account ledger. The momentum strategy runs on a synthetic stock universe with its own costs.'
+          : r.strategy === 'fourleg'
           ? 'Regimes, robustness and the optimisation lab cover the two intraday NIFTY strategies, which run through the account ledger. The four-leg stock model is synthetic monthly data with its own margin model.'
           : 'Regimes, robustness and the optimisation lab cover the straddle and the opening range breakout for now. This strategy is not wired into them yet.'}</p>
       </div>

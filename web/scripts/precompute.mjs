@@ -6,7 +6,8 @@ const require = createRequire(import.meta.url);
 const E = require('../public/engine/engine.js');
 const F = require('../public/engine/fourleg_engine.js');
 const L = require('../public/engine/ledger.js');
-const compute = require('../public/engine/compute.js')(E, F, L);
+const M = require('../public/engine/momentum_engine.js');
+const compute = require('../public/engine/compute.js')(E, F, L, undefined, M);
 const round = (k, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v);
 const thin = ({ account, days, ...r }, n = 120) => {
   const step = Math.max(1, Math.ceil(r.curve.length / n));
@@ -19,6 +20,7 @@ const out = {
   orb: thin(compute.run({ strategy: 'orb' })),
   fourleg: thin(compute.run({ strategy: 'fourleg', policy: 'A' })),
   fourlegB: (({ net, winRate, extra }) => ({ net, winRate, extra }))(compute.run({ strategy: 'fourleg', policy: 'B' })),
+  momentum: thin(compute.run({ strategy: 'momentum', days: 60 })),
   scenarios: compute.scenarios(),
 };
 writeFileSync(new URL('../lib/precomputed.json', import.meta.url), JSON.stringify(out, round));

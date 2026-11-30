@@ -10,7 +10,7 @@ import type { RunResult } from '@/lib/types';
 
 export function DataStatus({ real, local, r, slip, brokerage, seriesName, syn, family, onSwitch }: {
   real: boolean; local: number | null; r: RunResult | null; slip: number; brokerage: number; seriesName: string;
-  syn: { days: number; seed: number; iv: number; months?: number; fourleg: boolean }; family: 'engine' | 'builder';
+  syn: { days: number; seed: number; iv: number; months?: number; fourleg: boolean; momentum?: boolean }; family: 'engine' | 'builder';
   onSwitch: { label: string; go: () => void } | null;
 }) {
   const [open, setOpen] = useState(false);
@@ -28,6 +28,12 @@ export function DataStatus({ real, local, r, slip, brokerage, seriesName, syn, f
     ['Charges', `STT, exchange, SEBI, stamp duty and GST at the rates in force on each trade date; brokerage ₹${brokerage} an order. Cash settlement at expiry pays STT on in-the-money long options only.`],
     ['Margin', family === 'builder' ? 'Estimated: the worst loss of the open legs over a ± move of the index, plus exposure margin. Not SPAN, not your broker’s figure.' : 'Estimated as a share of the notional of each short option. Not SPAN, not your broker’s figure.'],
     ['Use', 'A research tool. Nothing here is investment advice; Straddloop places no orders.'],
+  ] : syn.momentum ? [
+    ['Data', `An imaginary universe of stocks with 1-minute bars, previous-day closes and turnover, and ATM options priced from a model. Seed ${syn.seed}, ${syn.days} sessions, dated in 2099. The names are not real.`],
+    ['Ranking', 'The top N by previous-day turnover, then the top K gainers and K losers by previous-day move, with circuit-locked stocks dropped. Monday ranks on Friday.'],
+    ['Fills and costs', 'At the bar’s open, with slippage against you. Options use the shared charge schedule; stock trades use equity charges plus interest on the borrowed part and an optional borrow fee on shorts.'],
+    ['Real data', 'Not stored here. Real previous-day closes, turnover and 1-minute stock and option bars must be validated by the Python data checker first; nothing on this page is evidence about any real stock.'],
+    ['Use', 'Shows how the rules behave. It is not evidence about any real stock.'],
   ] : syn.fourleg ? [
     ['Data', `Four imaginary stocks with monthly options, ${syn.months ?? 24} months of daily closes, generated from a fixed seed.`],
     ['Fills and margin', 'Priced and margined inside the model; there is no account ledger.'],
@@ -45,7 +51,7 @@ export function DataStatus({ real, local, r, slip, brokerage, seriesName, syn, f
         <span className="ds-txt">
           {real
             ? <>NIFTY {seriesName} · Dhan 1-min{d ? <> · {shortDate(d.from)} – {shortDate(d.to)} ({d.days})</> : null} · slip {slip}% · <b>no bid/ask: fills optimistic</b></>
-            : syn.fourleg ? <>Four imaginary stocks · not evidence about real stocks</> : <>Imaginary NIFTY-like market · dates in 2099 · <b>not evidence about NIFTY</b></>}
+            : syn.momentum ? <>Imaginary stock universe · dates in 2099 · <b>not evidence about real stocks</b></> : syn.fourleg ? <>Four imaginary stocks · not evidence about real stocks</> : <>Imaginary NIFTY-like market · dates in 2099 · <b>not evidence about NIFTY</b></>}
         </span>
         <button type="button" className="qlink" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>{open ? 'Hide assumptions' : 'Assumptions'}</button>
         {onSwitch && <button type="button" className="qlink" onClick={onSwitch.go}>{onSwitch.label}</button>}

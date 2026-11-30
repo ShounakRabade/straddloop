@@ -1,6 +1,6 @@
 import type { Gate, PositionRecord, StrategySpec, TemplateId } from './legs/types';
 
-export type StrategySlug = 'straddle' | 'orb' | 'fourleg' | 'ema_pullback';
+export type StrategySlug = 'straddle' | 'orb' | 'fourleg' | 'ema_pullback' | 'momentum';
 /** Any strategy the Lab can run: a published rule set, or a strategy-builder structure (lib/strategyRegistry.ts). */
 export type LabSlug = StrategySlug | TemplateId;
 export type Focus = 'index' | 'stocks' | 'exploring';

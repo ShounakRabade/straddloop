@@ -132,6 +132,7 @@ export function LabClient() {
   const { session, ready: sessionReady } = useSession();
   const strategy = labStrategy(slug) ?? REGISTRY[0];
   const isFourleg = strategy.engine === 'fourleg';
+  const isMomentum = strategy.engine === 'momentum';
   const realOk = strategy.realOk;
   const real = source === 'real' && realOk;
   const pending = useRef<Meta | null>(null);
@@ -244,12 +245,12 @@ export function LabClient() {
   // the inventory's sha256 of each stored day file (the engine checks every file against it)
   const shaOf = useMemo(() => new Map((range?.days ?? []).flatMap((d) => (d.file ? [[d.file.path, d.file.sha256 ?? null] as const] : []))), [range]);
   const studyData = useMemo((): StudyData | null => {
-    if (!real) return isFourleg ? null : { source: 'synthetic', label: `Synthetic · seed ${params.seed}`, from: null, to: null, sessions: Number(params.days) || 120, key: dataKey,
+    if (!real) return isFourleg || isMomentum ? null : { source: 'synthetic', label: `Synthetic · seed ${params.seed}`, from: null, to: null, sessions: Number(params.days) || 120, key: dataKey,
       synthetic: { days: Number(params.days) || 120, seed: Number(params.seed) || 1, iv: Number(params.iv) || 13 }, lotSize: 0 };
     if (!range || !range.runnable.length) return null;
     return { source: local ? 'local' : 'dhan', label: `Real NIFTY ${flag === 'WEEK' ? 'weekly' : 'monthly'}${local ? ' · files from this computer' : ''}`, from: range.runnable[0], to: range.runnable[range.runnable.length - 1],
       sessions: range.runnable.length, key: dataKey, paths: range.files.map((f) => f.path), sha256: range.files.map((f) => shaOf.get(f.path) ?? null), lotSize: Number(params.lot_size) || 0 };
-  }, [real, isFourleg, params.seed, params.days, params.iv, params.lot_size, dataKey, range, local, flag, shaOf]);
+  }, [real, isFourleg, isMomentum, params.seed, params.days, params.iv, params.lot_size, dataKey, range, local, flag, shaOf]);
 
   const runNow = useCallback(async () => {
     if (!canRun || loading) return;
@@ -468,7 +469,7 @@ export function LabClient() {
     for (const f of fs) { const g = SUBGROUP[f.key] ?? ''; if (!order.includes(g)) order.push(g); }
     return order.flatMap((g) => [g ? <div className="sub-h" key={`h-${g}`}>{g}</div> : null, ...fs.filter((f) => (SUBGROUP[f.key] ?? '') === g).map((f) => field(f, f.key === 'slip_pct' && real && slip === 0 ? 'Zero slippage on real candles overstates results.' : null))]);
   };
-  const slip = Number(params.slip_pct ?? 0);
+  const slip = Number((isMomentum ? (params.instrument === 'stock' ? params.eq_slip_pct : params.opt_slip_pct) : params.slip_pct) ?? 0);
   const fileLot = range?.days.find((d) => d.file?.lot_size)?.file?.lot_size ?? null;
   const seriesName = flag === 'WEEK' ? 'weekly' : 'monthly';
   const periodText = real
@@ -481,8 +482,8 @@ export function LabClient() {
     strategy: [strategy.short, legsEdited ? 'legs edited' : null, ...sumOf('strategy', 2)].filter(Boolean).join(' · '),
     timing: timeFields.length ? timeFields.map((f) => `${f.role === 'entry' ? 'in' : f.role === 'exit' ? 'out' : 'last'} ${params[f.key]}`).join(' · ') : isFourleg ? 'Monthly: after each expiry' : sumOf('timing', 2).join(' · ') || 'Fixed by the rules',
     risk: isFourleg ? sumOf('risk', 2).join(' · ') : inSec('risk').filter((f) => f.kind === 'level' && Number(params[f.key]) > 0).slice(0, 3).map((f) => short(f, params[f.key], params)).join(' · ') || 'No stops or targets',
-    data: real ? `${local ? `${local.length} files` : `NIFTY ${seriesName}`} · ${periodText}` : isFourleg ? `Synthetic · four stocks · ${periodText}` : `Synthetic · ${periodText} · seed ${params.seed}`,
-    capital: isFourleg ? 'Fixed in this model' : `${inr(Number(params.capital))} · slip ${slip}% · ₹${params.brokerage_per_order}/order`,
+    data: real ? `${local ? `${local.length} files` : `NIFTY ${seriesName}`} · ${periodText}` : isFourleg ? `Synthetic · four stocks · ${periodText}` : isMomentum ? `Synthetic stocks · top ${params.universe_n} · ${periodText} · seed ${params.seed}` : `Synthetic · ${periodText} · seed ${params.seed}`,
+    capital: isFourleg ? 'Fixed in this model' : isMomentum ? `${params.instrument === 'stock' ? `₹${Number(params.capital_per_leg) / 1e5}L a leg · ${params.leverage}×` : `${params.lots_per_leg} lot a leg`} · slip ${params.instrument === 'stock' ? params.eq_slip_pct : params.opt_slip_pct}% · ₹${params.brokerage_per_order}/order` : `${inr(Number(params.capital))} · slip ${slip}% · ₹${params.brokerage_per_order}/order`,
     advanced: inSec('advanced').length ? (changedIn('advanced') ? `${changedIn('advanced')} changed` : 'Published defaults') : 'None for this strategy',
   };
 
@@ -663,7 +664,7 @@ export function LabClient() {
                 <label><input type="radio" name="source" checked={!real} disabled={!strategy.syntheticOk} onChange={() => pickSource('synthetic')} /><span>Synthetic model</span></label>
                 <label><input type="radio" name="source" checked={real} disabled={!realOk} onChange={() => pickSource('real')} /><span>Real NIFTY (Dhan)</span></label>
               </div>
-              {!realOk && <div className="f-meta">Real data covers NIFTY index options only, so the four-leg stock strategy stays synthetic.</div>}
+              {!realOk && <div className="f-meta">Real data covers NIFTY index options only, so {isMomentum ? 'the stock momentum strategy' : 'the four-leg stock strategy'} stays synthetic.</div>}
               {!strategy.syntheticOk && <div className="f-meta">This strategy needs real NIFTY index and option history.</div>}
             </fieldset>
             {real ? (
@@ -698,7 +699,12 @@ export function LabClient() {
           </Section>
 
           <Section id="capital" letter="E" title={SECTIONS[4].title} summary={sectionSummary.capital} open={open.has('capital')} onToggle={() => toggleSec('capital')} changed={changedIn('capital')} warns={real && slip === 0 ? 1 : 0} dim={dim('capital')}>
-            {isFourleg ? <p className="sec-note">The four-leg model uses its own synthetic margin and charges (₹20 an order plus statutory charges inside the model). It has no account settings.</p> : (
+            {isMomentum ? (
+              <>
+                {grouped('capital')}
+                <p className="sec-note">This strategy uses its own costs and financing, not the account ledger: option charges from the shared schedule, equity charges and interest in stock mode. Assumptions, above the results, lists them.</p>
+              </>
+            ) : isFourleg ? <p className="sec-note">The four-leg model uses its own synthetic margin and charges (₹20 an order plus statutory charges inside the model). It has no account settings.</p> : (
               <>
                 {inSec('capital').filter((f) => f.key === 'capital').map((f) => field(f))}
                 <div className="f" data-changed={lotSet}>
@@ -752,7 +758,7 @@ export function LabClient() {
       <main id="lab-main" className="ws-main" aria-busy={busy}>
         <div className="ws-inner">
           <DataStatus real={real} local={local ? local.length : null} r={r} slip={slip} brokerage={Number(params.brokerage_per_order ?? 20)} seriesName={seriesName} family={strategy.family}
-            syn={{ days: Number(params.days), seed: Number(params.seed), iv: Number(params.iv), months: Number(params.months), fourleg: isFourleg }}
+            syn={{ days: Number(params.days), seed: Number(params.seed), iv: Number(params.iv), months: Number(params.months), fourleg: isFourleg, momentum: isMomentum }}
             onSwitch={real ? (strategy.syntheticOk ? { label: 'Use synthetic', go: () => pickSource('synthetic') } : null) : realOk ? { label: 'Use real NIFTY data', go: () => { pickSource('real'); showSec('data'); } } : null} />
           {real && inventory.length > 0 && (
             <RangeBar request={request} setRequest={setRequest} range={range} inventory={inventory} statuses={statusRows}
@@ -859,7 +865,7 @@ export function LabClient() {
                 </div>
               )}
               <Exec r={r} busy={busy || stale} baseline={cmp} />
-              <ResultTabs r={r} lab={lab} range={range} real={real} slip={Number(params.slip_pct ?? NaN)} tab={tab} setTab={setTab}
+              <ResultTabs r={r} lab={lab} range={range} real={real} slip={isMomentum ? slip : Number(params.slip_pct ?? NaN)} tab={tab} setTab={setTab}
                 research={<ResearchPanel r={r} lab={lab} params={params} msPerRun={Math.max(5, lab.ms)} meta={researchMeta} partial={real && range ? range.counts.partial : 0} dataNote={dataNote} onLoad={loadFromStudy} />}
                 rolling={rollingState.status === 'off' ? undefined : <RollingView state={rollingState} onCancel={() => rollCancel.current?.()} onRetry={() => setRollRun(null)} onOpen={(w) => setRequest(w)} stamp={slug} />}
                 rollingCount={plan?.windows.length}

@@ -7,8 +7,8 @@
  * While a run works it posts { id, progress: { phase: 'decode' | 'simulate' | 'ledger', done?, total? } }.
  * A run cannot be interrupted from inside (the engines are synchronous): the page cancels by ending this worker.
  * { id, replay: date } returns one day's detail of the latest run. */
-importScripts('/engine/engine.js', '/engine/fourleg_engine.js', '/engine/ledger.js', '/engine/legs.js', '/engine/compute.js', '/engine/dayfile.js', '/engine/analytics.js');
-const compute = self.makeStraddloopCompute(self.StraddleEngine, self.FourLegEngine, self.StraddloopLedger, self.StraddloopLegs);
+importScripts('/engine/engine.js', '/engine/fourleg_engine.js', '/engine/momentum_engine.js', '/engine/ledger.js', '/engine/legs.js', '/engine/compute.js', '/engine/dayfile.js', '/engine/analytics.js');
+const compute = self.makeStraddloopCompute(self.StraddleEngine, self.FourLegEngine, self.StraddloopLedger, self.StraddloopLegs, self.MomentumEngine);
 const D = self.StraddloopDayFile;
 const A = self.StraddloopAnalytics;
 let lastData = null;          // result.data of the latest run (null = synthetic)
