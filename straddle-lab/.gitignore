@@ -1,0 +1,11 @@
+# secrets
+.env
+*.token
+# downloaded market data, caches and run outputs
+/data/
+/results/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+__pycache__/
+.pytest_cache/
