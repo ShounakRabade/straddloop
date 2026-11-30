@@ -300,7 +300,7 @@
         ['Charges, option legs', cb.opt || 0], ['Charges, stock legs', cb.eq || 0], ['Interest and borrow fees (inside the costs above)', fin],
         ['Days excluded (data or ranking)', `${m.sessions_excluded} of ${m.sessions_total}`],
       ],
-      days: dayRows, momentum: { config_hash: run.config_hash, config: cfg, imported },
+      days: dayRows, momentum: { config_hash: run.config_hash, config: cfg, imported, data: imported ? (sessions.info || null) : null },
     };
     return out;
   }

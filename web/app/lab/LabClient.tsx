@@ -28,6 +28,8 @@ import { Icon, ParamField, Section, Tip, fmtVal } from '@/components/lab/kit';
 import { RoleMark, SessionLine, useTimeInterval } from '@/components/lab/TimeField';
 import { LegTable } from '@/components/lab/LegTable';
 import { DataStatus } from '@/components/lab/DataStatus';
+import { MomentumData } from '@/components/lab/MomentumData';
+import { refused as momRefused, type MomentumDataset } from '@/lib/momentumExport';
 import { RangeBar } from '@/components/lab/RangeBar';
 import { RollingView, type RollingState } from '@/components/lab/RollingView';
 import { Calendar } from '@/components/lab/Calendar';
@@ -77,6 +79,10 @@ export function LabClient() {
   const [params, setParams] = useState<Params>(REGISTRY[0].defaults);
   const [booted, setBooted] = useState(false);
   const [source, setSource] = useState<Source>('synthetic');
+  const [momSource, setMomSource] = useState<'synthetic' | 'imported'>('synthetic');
+  const [momData, setMomData] = useState<MomentumDataset | null>(null);
+  const [momForce, setMomForce] = useState(false);
+  const momSent = useRef<MomentumDataset | null>(null);
   const lastBuilder = useRef<LabSlug>('iron_condor');  // the structure the builder option opens on
   const [flag, setFlag] = useState<ExpiryFlag>('WEEK');
   const [avail, setAvail] = useState<Availability | null>(null);
@@ -133,6 +139,7 @@ export function LabClient() {
   const strategy = labStrategy(slug) ?? REGISTRY[0];
   const isFourleg = strategy.engine === 'fourleg';
   const isMomentum = strategy.engine === 'momentum';
+  const momImported = isMomentum && momSource === 'imported' && !!momData;
   const realOk = strategy.realOk;
   const real = source === 'real' && realOk;
   const pending = useRef<Meta | null>(null);
@@ -215,7 +222,7 @@ export function LabClient() {
     if (!real || !range || !range.runnable.length) return base;
     return { ...base, data_from: range.runnable[0], data_to: range.runnable[range.runnable.length - 1], data_flag: flag, range_key: range.key };
   }, [strategy, real, range, params, flag]);
-  const configKey = useMemo(() => JSON.stringify([slug, real ? 'real' : 'syn', runParams]), [slug, real, runParams]);
+  const configKey = useMemo(() => JSON.stringify([slug, real ? 'real' : momImported ? `imp:${momData!.label}:${momData!.days}:${momForce}` : 'syn', runParams]), [slug, real, runParams, momImported, momData, momForce]);
 
   // Times: each inside its own bounds and grain, and in order (entry before square-off, last new entry not after it).
   const timeFields = fields.filter((f): f is Extract<Field, { kind: 'time' }> => f.kind === 'time');
@@ -235,8 +242,8 @@ export function LabClient() {
     return { errors: v.errors, warnings: v.warnings.filter((g) => g.code !== 'NO_BID_ASK' && g.code !== 'EXPIRY_ASSUMED') };
   }, [strategy.family, runParams.spec, real, flag]);
   const blockers = timeChecks.filter((c) => c.level === 'error').length + legGates.errors.length;
-  const canRun = booted && !strategy.blocked && !blockers && (real ? realReady : true);
-  const dataKey = real ? `real:${flag}:${range?.key ?? ''}` : isFourleg ? `syn:${params.months}` : `syn:${params.days}:${params.seed}:${params.iv}`;
+  const canRun = booted && !strategy.blocked && !blockers && (real ? realReady : true) && !(momImported && momRefused(momData, momForce));
+  const dataKey = real ? `real:${flag}:${range?.key ?? ''}` : momImported ? `imp:${momData!.label}:${momData!.days}:${momForce}` : isFourleg ? `syn:${params.months}` : `syn:${params.days}:${params.seed}:${params.iv}`;
   const isDefault = useMemo(
     () => strategy.fields.filter((f) => !SYNTHETIC_KEYS.includes(f.key) && f.key !== 'months').every((f) => !fieldChanged(f, params, strategy.defaults)) && !lotSet && !engineSet.length,
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -259,7 +266,16 @@ export function LabClient() {
     const m: Meta = { key: configKey, dataKey, isDefault, params,
       label: `${strategy.short}${changed.length ? ` · ${changed[0]}${changed.length > 1 ? ` +${changed.length - 1}` : ''}` : ' · defaults'}`,
       detail: changed.length ? changed.join(' · ') : 'Default rules' };
-    if (!real) { pending.current = m; lab.run(runParams); return; }
+    if (!real) {
+      pending.current = m;
+      if (momImported) {
+        // the dataset goes to the engine once; later runs reuse it
+        const fresh = momSent.current !== momData;
+        momSent.current = momData;
+        lab.run({ ...runParams, mom_source: 'imported', mom_force: momForce }, undefined, fresh ? { momentum: { ds: momData!.ds, report: momData!.report, label: momData!.label } } : undefined);
+      } else lab.run(runParams);
+      return;
+    }
     const r = range!;
     setDataErr(null);
     const lot = Number(runParams.lot_size) || 0;
@@ -285,7 +301,7 @@ export function LabClient() {
     const days: DayRef[] = r.files.map((f) => ({ path: f.path, buf: bufs.get(f.path)?.buf, sha256: bufs.get(f.path)?.sha256 ?? null }));
     pending.current = m;
     lab.run(runParams, days);
-  }, [canRun, loading, configKey, dataKey, isDefault, real, lab, range, local, runParams, shaOf, params, strategy.short, changed]);
+  }, [canRun, loading, configKey, dataKey, isDefault, real, lab, range, momImported, momData, momForce, local, runParams, shaOf, params, strategy.short, changed]);
   const runRef = useRef(runNow);
   runRef.current = runNow;
   useEffect(() => { if (lab.status === 'error' && lab.code === 'CHECKSUM' && lab.paths) forgetDays(lab.paths); }, [lab.status, lab.code, lab.paths]);
@@ -474,7 +490,7 @@ export function LabClient() {
   const seriesName = flag === 'WEEK' ? 'weekly' : 'monthly';
   const periodText = real
     ? (range?.effective && range.runnable.length ? `${shortDate(range.runnable[0])} – ${shortDate(range.runnable[range.runnable.length - 1])} · ${range.runnable.length} sessions` : 'choose dates')
-    : isFourleg ? `${params.months} months` : `${params.days} sessions`;
+    : momImported ? `${momData!.first} – ${momData!.last} · ${momData!.days} sessions` : isFourleg ? `${params.months} months` : `${params.days} sessions`;
   const dataErrors = (real && !local && avail && avail.state !== 'ready' ? 1 : 0) + (real && range && !range.runnable.length ? 1 : 0);
   const periodWarn = !!range && (range.counts.partial > 0 || range.counts.missing > 0 || range.messages.some((m) => m.level === 'note' && /moved/.test(m.text)));
   const sumOf = (id: SectionId, n: number) => inSec(id).slice(0, n).map((f) => short(f, params[f.key], params));
@@ -482,7 +498,7 @@ export function LabClient() {
     strategy: [strategy.short, legsEdited ? 'legs edited' : null, ...sumOf('strategy', 2)].filter(Boolean).join(' · '),
     timing: timeFields.length ? timeFields.map((f) => `${f.role === 'entry' ? 'in' : f.role === 'exit' ? 'out' : 'last'} ${params[f.key]}`).join(' · ') : isFourleg ? 'Monthly: after each expiry' : sumOf('timing', 2).join(' · ') || 'Fixed by the rules',
     risk: isFourleg ? sumOf('risk', 2).join(' · ') : inSec('risk').filter((f) => f.kind === 'level' && Number(params[f.key]) > 0).slice(0, 3).map((f) => short(f, params[f.key], params)).join(' · ') || 'No stops or targets',
-    data: real ? `${local ? `${local.length} files` : `NIFTY ${seriesName}`} · ${periodText}` : isFourleg ? `Synthetic · four stocks · ${periodText}` : isMomentum ? `Synthetic stocks · top ${params.universe_n} · ${periodText} · seed ${params.seed}` : `Synthetic · ${periodText} · seed ${params.seed}`,
+    data: real ? `${local ? `${local.length} files` : `NIFTY ${seriesName}`} · ${periodText}` : isFourleg ? `Synthetic · four stocks · ${periodText}` : momImported ? `Imported · ${momData!.stocks} stocks · ${periodText} · check ${momData!.report.verdict}` : isMomentum ? `Synthetic stocks · top ${params.universe_n} · ${periodText} · seed ${params.seed}` : `Synthetic · ${periodText} · seed ${params.seed}`,
     capital: isFourleg ? 'Fixed in this model' : isMomentum ? `${params.instrument === 'stock' ? `₹${Number(params.capital_per_leg) / 1e5}L a leg · ${params.leverage}×` : `${params.lots_per_leg} lot a leg`} · slip ${params.instrument === 'stock' ? params.eq_slip_pct : params.opt_slip_pct}% · ₹${params.brokerage_per_order}/order` : `${inr(Number(params.capital))} · slip ${slip}% · ₹${params.brokerage_per_order}/order`,
     advanced: inSec('advanced').length ? (changedIn('advanced') ? `${changedIn('advanced')} changed` : 'Published defaults') : 'None for this strategy',
   };
@@ -494,7 +510,7 @@ export function LabClient() {
   const dataNote = real && r?.data && stored?.earliest && stored.latest_any ? `Stored real data runs from ${stored.earliest} to ${stored.latest_any}; this run used ${r.data.days} of those sessions.` : null;
 
   const checks: { ok: 'true' | 'false' | 'warn'; t: React.ReactNode }[] = [];
-  if (!real) checks.push({ ok: 'true', t: isFourleg ? `Synthetic model · ${params.months} months, four stocks` : `Synthetic model · ${params.days} sessions, seed ${params.seed}` });
+  if (!real) checks.push({ ok: 'true', t: momImported ? `Imported dataset · ${momData!.days} sessions, ${momData!.stocks} stocks, data check ${momData!.report.verdict}` : isFourleg ? `Synthetic model · ${params.months} months, four stocks` : `Synthetic model · ${params.days} sessions, seed ${params.seed}` });
   else if (!local && !avail) checks.push({ ok: 'warn', t: 'Checking which days are stored…' });
   else if (!local && avail?.state === 'off') checks.push({ ok: 'false', t: offMessage(avail.why) });
   else if (!local && avail?.state === 'empty') checks.push({ ok: 'false', t: `No ${seriesName} days are uploaded yet.` });
@@ -658,7 +674,8 @@ export function LabClient() {
           </Section>
 
           <Section id="data" letter="D" title={SECTIONS[3].title} summary={sectionSummary.data} open={open.has('data')} onToggle={() => toggleSec('data')} errors={dataErrors} warns={periodWarn ? 1 : 0} dim={dim('data')}>
-            <fieldset className="f" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            {isMomentum && <MomentumData source={momSource} setSource={setMomSource} data={momData} setData={setMomData} force={momForce} setForce={setMomForce} />}
+            {!isMomentum && <fieldset className="f" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
               <div className="f-top"><legend className="f-label" style={{ padding: 0, float: 'left' }}>Source</legend><Tip label="Source" text="The synthetic model is a labelled imaginary market with dates in 2099. Real data is stored Dhan 1-minute NIFTY option and index candles." /></div>
               <div className="seg2">
                 <label><input type="radio" name="source" checked={!real} disabled={!strategy.syntheticOk} onChange={() => pickSource('synthetic')} /><span>Synthetic model</span></label>
@@ -666,7 +683,7 @@ export function LabClient() {
               </div>
               {!realOk && <div className="f-meta">Real data covers NIFTY index options only, so {isMomentum ? 'the stock momentum strategy' : 'the four-leg stock strategy'} stays synthetic.</div>}
               {!strategy.syntheticOk && <div className="f-meta">This strategy needs real NIFTY index and option history.</div>}
-            </fieldset>
+            </fieldset>}
             {real ? (
               <>
                 {!local && (
@@ -693,7 +710,7 @@ export function LabClient() {
             ) : (
               <>
                 {grouped('data')}
-                <p className="sec-note">Synthetic sessions are generated from the seed, dated in 2099. Pick Real NIFTY to choose calendar dates.</p>
+                {momImported ? <p className="sec-note">Running on the imported dataset: its own dates and stocks. The synthetic settings above do not apply.</p> : <p className="sec-note">Synthetic sessions are generated from the seed, dated in 2099. Pick Real NIFTY to choose calendar dates.</p>}
               </>
             )}
           </Section>
@@ -758,7 +775,7 @@ export function LabClient() {
       <main id="lab-main" className="ws-main" aria-busy={busy}>
         <div className="ws-inner">
           <DataStatus real={real} local={local ? local.length : null} r={r} slip={slip} brokerage={Number(params.brokerage_per_order ?? 20)} seriesName={seriesName} family={strategy.family}
-            syn={{ days: Number(params.days), seed: Number(params.seed), iv: Number(params.iv), months: Number(params.months), fourleg: isFourleg, momentum: isMomentum }}
+            syn={{ days: Number(params.days), seed: Number(params.seed), iv: Number(params.iv), months: Number(params.months), fourleg: isFourleg, momentum: isMomentum, imported: momImported ? { label: momData!.label, verdict: momData!.report.verdict, flagged: momData!.report.verdict === 'FAIL' && momForce } : null }}
             onSwitch={real ? (strategy.syntheticOk ? { label: 'Use synthetic', go: () => pickSource('synthetic') } : null) : realOk ? { label: 'Use real NIFTY data', go: () => { pickSource('real'); showSec('data'); } } : null} />
           {real && inventory.length > 0 && (
             <RangeBar request={request} setRequest={setRequest} range={range} inventory={inventory} statuses={statusRows}
@@ -807,7 +824,7 @@ export function LabClient() {
                 <div style={{ minWidth: 0 }}>
                   <h1>{strategy.name}</h1>
                   <div className="run-ctx">
-                    <span>{r.data ? <>Real NIFTY {seriesName} · <b>{shortDate(r.data.from)} – {shortDate(r.data.to)}</b> · {r.data.days} sessions</> : isFourleg ? <>Synthetic · <b>{params.months} months</b></> : <>Synthetic · <b>{r.sessions} sessions</b> · seed {String(params.seed)}</>}</span>
+                    <span>{r.data ? <>Real NIFTY {seriesName} · <b>{shortDate(r.data.from)} – {shortDate(r.data.to)}</b> · {r.data.days} sessions</> : r.momentum?.data ? <>Imported <b>{r.momentum.data.label}</b> · {r.sessions} sessions · data check {r.momentum.data.verdict}{r.momentum.data.flagged ? ' · DATA FLAGGED' : ''}</> : isFourleg ? <>Synthetic · <b>{params.months} months</b></> : <>Synthetic · <b>{r.sessions} sessions</b> · seed {String(params.seed)}</>}</span>
                     <span title={meta?.detail}>{meta?.detail === 'Default rules' ? 'Default rules' : `Changed: ${meta?.detail ?? ''}`}</span>
                     {cmp && <span>Compared with <b>{cmp.label}</b> · <button type="button" className="qlink" onClick={() => (pinRef ? setPins((ps) => ps.filter((p) => p.key !== pinRef.key)) : setBaseline(null))}>{pinRef ? 'unpin' : 'clear'}</button></span>}
                     {r.account?.report.generated.run_hash && <span title="Run fingerprint: the same settings and data give the same hash">Run {r.account.report.generated.run_hash.slice(0, 8)}</span>}

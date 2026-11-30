@@ -28,7 +28,7 @@ export function narrate(r: RunResult, ctx: { trades?: LedgerRow[] | null; slipPc
   const out: NarrativeBlock[] = [];
   const period = rep?.range.from && rep.range.to ? `${shortDate(rep.range.from)} to ${shortDate(rep.range.to)}` : r.data ? `${shortDate(r.data.from)} to ${shortDate(r.data.to)}` : null;
   const sessionsWord = r.unit === 'month' ? 'stock-months' : 'sessions';
-  const sample = ctx.real ? 'real NIFTY data' : 'the synthetic model';
+  const sample = ctx.real ? 'real NIFTY data' : r.momentum?.data ? 'the imported dataset' : 'the synthetic model';
 
   // What happened?
   const happened: string[] = [];

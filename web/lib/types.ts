@@ -44,6 +44,8 @@ export interface RunResult {
   /** Leg engine only: the normalised spec that ran and its hash. */
   spec?: StrategySpec;
   spec_hash?: string;
+  /** Strategy 05 only: the config that ran, and the imported dataset's label and data-check verdict (null on synthetic data). */
+  momentum?: { config_hash: string; imported: boolean; data: { label: string; verdict: string; flagged: boolean } | null };
 }
 
 /** What happened on one session of a run. `days.length` always equals the number of sessions run. */
