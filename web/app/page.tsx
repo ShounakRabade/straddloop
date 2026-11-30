@@ -8,7 +8,7 @@ import { inr, pct, tone } from '@/lib/format';
 import pre from '@/lib/precomputed.json';
 import type { RunResult } from '@/lib/types';
 
-const runs = pre as unknown as Record<'straddle' | 'orb' | 'fourleg', RunResult>;
+const runs = pre as unknown as Record<'straddle' | 'orb' | 'fourleg' | 'momentum', RunResult>;
 const facts = ['No real market data', 'Dates in 2099', 'Not investment advice', 'Every cost charged', 'Python and browser agree fill for fill', '90 rule tests', 'No live orders'];
 
 export default function Home() {

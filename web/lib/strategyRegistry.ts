@@ -17,7 +17,7 @@ import type { TimeRole } from './sessionTime';
 export type { LabSlug };
 export type Family = 'engine' | 'builder';
 export type LabGroup = 'published' | 'directional' | 'volatility' | 'multileg' | 'more';
-export type Engine = 'straddle' | 'orb' | 'ema_pullback' | 'fourleg' | 'legs';
+export type Engine = 'straddle' | 'orb' | 'ema_pullback' | 'fourleg' | 'momentum' | 'legs';
 
 export const GROUPS: { id: LabGroup; title: string }[] = [
   { id: 'published', title: 'Published rule sets' },
@@ -66,6 +66,22 @@ export interface LabStrategy {
 const FOURLEG_NO_OPTIMISE = 'The four-leg strategy runs on a synthetic stock model with its own margin and no account ledger. '
   + 'Searching its settings would fit that model, not tell you anything about real stock options.';
 
+const MOMENTUM_NO_OPTIMISE = 'The momentum strategy runs on a synthetic stock universe with its own margin and costs and no account ledger. '
+  + 'Searching its settings would fit that model, not tell you anything about real stocks.';
+
+/** The legs table for the instrument settings: options per view, or the stock for both. */
+function momentumLegs(p: Params): LegRow[] {
+  const stock = p.instrument === 'stock';
+  const bull = stock || p.bullish_instrument === 'long_stock', bear = stock || p.bearish_instrument === 'short_stock';
+  const qty = (s: boolean) => (s ? '₹ per leg × leverage' : `${num(p, 'lots_per_leg', 1)} × lot size`);
+  return [
+    bull ? { action: 'Buy', right: 'Stock', strike: 'Market, bullish view', qty: qty(true), expiry: '—' }
+      : { action: 'Buy', right: 'CE', strike: 'ATM, bullish view', qty: qty(false), expiry: p.expiry_choice === 'next' ? 'Next' : 'Nearest' },
+    bear ? { action: 'Sell', right: 'Stock (short)', strike: 'Market, bearish view', qty: qty(true), expiry: '—' }
+      : { action: 'Buy', right: 'PE', strike: 'ATM, bearish view', qty: qty(false), expiry: p.expiry_choice === 'next' ? 'Next' : 'Nearest' },
+  ];
+}
+
 const FIXED_TIMES: Partial<Record<string, LabStrategy['fixedTimes']>> = {
   ema_pullback: [{ role: 'last_entry', at: '14:00', why: 'no new entries in the Bronze session (14:00–15:30).' }],
 };
@@ -73,10 +89,11 @@ const FIXED_TIMES: Partial<Record<string, LabStrategy['fixedTimes']>> = {
 function engineEntry(s: Strategy): LabStrategy {
   return {
     slug: s.slug, family: 'engine', group: 'published', engine: s.slug, number: s.number, name: s.name, short: s.short, oneLine: s.oneLine, stance: s.stance,
-    defaults: s.defaults, fields: s.fields, realOk: s.slug !== 'fourleg', syntheticOk: s.slug !== 'ema_pullback', blocked: null,
-    optimise: s.slug === 'fourleg' ? { ok: false, why: FOURLEG_NO_OPTIMISE } : { ok: true },
+    defaults: s.defaults, fields: s.fields, realOk: s.slug !== 'fourleg' && s.slug !== 'momentum', syntheticOk: s.slug !== 'ema_pullback', blocked: null,
+    optimise: s.slug === 'fourleg' ? { ok: false, why: FOURLEG_NO_OPTIMISE } : s.slug === 'momentum' ? { ok: false, why: MOMENTUM_NO_OPTIMISE } : { ok: true },
     rulesHref: `/strategies/${s.slug}`, fixedTimes: FIXED_TIMES[s.slug] ?? [],
-    legs: () => LEGS[s.slug], entryText: () => ENTRY[s.slug], exitText: () => EXIT_TEXT[s.slug],
+    legs: (p) => (s.slug === 'momentum' ? momentumLegs(p) : LEGS[s.slug]), entryText: (p) => (s.slug === 'momentum' ? `${str(p, 'entry_time', '09:30')}: the top ${num(p, 'k', 5)} gainers and top ${num(p, 'k', 5)} losers of the ${num(p, 'universe_n', 50)} most traded F&O stocks, by each weekday's mode. All legs open or the day does not trade.` : ENTRY[s.slug]),
+    exitText: (p) => (s.slug === 'momentum' ? `Every leg closes at the open of ${str(p, 'exit_time', '14:30')}. No stops or targets.` : EXIT_TEXT[s.slug]),
     toRunParams: (p) => p,
   };
 }

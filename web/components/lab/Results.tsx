@@ -93,8 +93,8 @@ export function Exec({ r, busy, baseline }: { r: RunResult; busy: boolean; basel
       <div className="exec" data-busy={busy} aria-label="Headline results">
         <Metric k="net" lead label="Net P&L" tip={GLOSSARY.net} value={inr(r.net, { sign: true })} cls={tone(r.net)} sub={<>Gross {inr(r.gross, { sign: true })} · charges {inr(r.costs)}</>} delta={deltaOf('net', r.net, baseline, money)} />
         <Metric k="avg" label={`Average ${r.unit}`} tip={GLOSSARY.ci} value={inr(r.avg, { sign: true })} cls={tone(r.avg)} sub={ok && r.ci ? <>95% range {inr(r.ci[0], { sign: true })} to {inr(r.ci[1], { sign: true })}</> : 'Range needs 2+ traded periods'} />
-        <Metric k="trades" label="Months traded" tip={GLOSSARY.trades} value={<>{r.traded}</>} sub={`of ${r.sessions} stock-months`} />
-        <Metric k="win_rate" label="Win rate" tip={GLOSSARY.win_rate} value={pct2(r.winRate, 1)} sub="of traded months" delta={deltaOf('win_rate', r.winRate, baseline, (v) => `${v.toFixed(1)}%`)} />
+        <Metric k="trades" label={r.unit === 'day' ? 'Days traded' : 'Months traded'} tip={GLOSSARY.trades} value={<>{r.traded}</>} sub={`of ${r.sessions} ${r.unit === 'day' ? 'sessions' : 'stock-months'}`} />
+        <Metric k="win_rate" label="Win rate" tip={GLOSSARY.win_rate} value={pct2(r.winRate, 1)} sub={r.unit === 'day' ? 'of traded days' : 'of traded months'} delta={deltaOf('win_rate', r.winRate, baseline, (v) => `${v.toFixed(1)}%`)} />
         <Metric k="pf" label="Profit factor" tip={GLOSSARY.profit_factor} value={r.profitFactor == null ? NA : num2(r.profitFactor)} />
         <Metric k="max_dd" label="Max drawdown" tip={GLOSSARY.max_dd} value={h.max_dd ? `−${inr(h.max_dd).replace('−', '')}` : '₹0'} cls={h.max_dd ? 'loss' : ''} />
         <Metric k="costs" label="Charges" tip={GLOSSARY.charges} value={inr(r.costs)} sub="already inside net" />
@@ -467,7 +467,7 @@ export function ResultTabs({ r, lab, range, real, slip, tab, setTab, research, r
     inspect('ledger', 0, 1e7).then((p) => live && setFills(p?.rows ?? []));
     return () => { live = false; };
   }, [rev, inspect, r.account]);
-  const replayable = r.strategy !== 'fourleg' && r.curve.length > 0;
+  const replayable = r.strategy !== 'fourleg' && r.strategy !== 'momentum' && r.curve.length > 0;
   const tabs = TABS.filter((t) => (t.id !== 'replay' || replayable) && (t.id !== 'research' || !!research) && (t.id !== 'rolling' || rolling != null)
     && (t.id !== 'compare' || compare != null) && (t.id !== 'legs' || !!r.account));
   if (!tabs.some((t) => t.id === tab)) tab = 'overview';

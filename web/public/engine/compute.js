@@ -3,7 +3,7 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory;
   else root.makeStraddloopCompute = factory;
-})(typeof self !== 'undefined' ? self : this, function (E, F, L, G) {
+})(typeof self !== 'undefined' ? self : this, function (E, F, L, G, M) {
   const cache = new Map();
   function memo(key, make) {
     if (!cache.has(key)) { if (cache.size > 6) cache.delete(cache.keys().next().value); cache.set(key, make()); }
@@ -253,6 +253,58 @@
     };
   }
 
+
+  // ---- Strategy 05: previous-day gainers and losers (public/engine/momentum_engine.js, rules in docs/MOMENTUM_RULES.md)
+  const MOM_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
+  const MOM_NUM = ['universe_n', 'k', 'circuit_tol_pct', 'lots_per_leg', 'capital_per_leg', 'leverage', 'margin_interest_pct_pa', 'interest_days', 'short_borrow_pct_pa',
+    'opt_slip_pct', 'eq_slip_pct', 'brokerage_per_order'];
+  const MOM_STR = ['instrument', 'bullish_instrument', 'bearish_instrument', 'entry_time', 'exit_time', 'expiry_choice'];
+  /** The engine config a Lab request means: flat Lab keys in, the engine's own config (validated) out. */
+  function momentumConfig(p) {
+    if (!M) throw new Error('The momentum engine is not loaded.');
+    const o = {};
+    for (const k of MOM_NUM) if (p[k] !== undefined && p[k] !== '') o[k] = Number(p[k]);
+    for (const k of MOM_STR) if (p[k] !== undefined && p[k] !== '') o[k] = String(p[k]);
+    for (const k of ['exclude_circuit', 'skip_expiry_day']) if (p[k] !== undefined && p[k] !== '') o[k] = p[k] === true || p[k] === 'true';
+    const modes = {};
+    MOM_DAYS.forEach((d, i) => { if (p['mode_' + d]) modes[M.WEEKDAYS[i]] = String(p['mode_' + d]); });
+    if (Object.keys(modes).length) o.weekday_modes = modes;
+    return M.makeConfig(o);
+  }
+  /** Synthetic universe: more names than the liquidity cut keeps, so the turnover ranking does something. */
+  function momentumData(p, cfg) {
+    const days = Math.max(20, Math.round(num(p.days, 60))), seed = Math.round(num(p.seed, 1));
+    const n = Math.min(70, Math.max(2 * cfg.k + 2, cfg.universe_n + 10));
+    return memo(`mom:${n}:${days}:${seed}`, () => M.generate({ n_symbols: n, n_days: days, seed, n_strikes: 1 }));
+  }
+  function momentum(p, sessions) {
+    const cfg = momentumConfig(p), ds = sessions && sessions.momentum ? sessions.momentum : momentumData(p, cfg);
+    last = null;
+    const run = M.run(ds, cfg), m = run.metrics, imported = !!(sessions && sessions.momentum);
+    const dayRows = run.results.slice().sort((a, b) => (a.date < b.date ? -1 : 1)).map(r => ({
+      date: r.date, status: r.status === 'traded' ? 'traded' : (r.status === 'excluded' ? 'excluded' : 'no_entry'), reason: r.status === 'traded' ? null : (r.reason || null),
+      opened: r.status === 'traded' ? (r.legs || []).length : 0, closed: r.status === 'traded' ? (r.legs || []).length : 0, net: r.status === 'traded' ? (r.net || 0) : 0 }));
+    const pct = (x) => (x == null ? '—' : `${x.toFixed(1)}%`);
+    const fin = run.results.reduce((n, r) => n + (r.status === 'traded' ? (r.legs || []).reduce((a, l) => a + (l.financing || 0), 0) : 0), 0);
+    const byMode = m.net_by_mode || {}, bySide = m.net_by_side || {}, byIns = m.net_by_instrument || {}, cb = m.costs_by_kind || {};
+    const out = {
+      strategy: 'momentum', unit: 'day', sessions: m.sessions_total, traded: m.sessions_traded,
+      net: m.net_pnl || 0, gross: m.gross_pnl || 0, costs: m.costs || 0, avg: m.avg_daily_pnl || 0, ci: m.ci95_mean || null, t: m.t_stat_mean == null ? null : m.t_stat_mean,
+      winRate: m.win_rate || 0, maxDD: m.max_drawdown || 0, worst: m.largest_loss || 0, best: m.largest_win || 0, profitFactor: m.profit_factor == null ? null : m.profit_factor,
+      exits: m.legs_traded ? { scheduled: m.legs_traded } : {}, curve: (m.equity_curve || []).map(e => ({ d: e.date, v: e.cum, p: e.pnl })),
+      extra: [
+        ['Legs traded', m.legs_traded || 0], ['Legs that won', pct(m.leg_win_rate)],
+        ...Object.keys(byMode).map(k => [`Net, ${k} days`, byMode[k]]),
+        ...Object.keys(bySide).map(k => [`Net, ${k} legs`, bySide[k]]),
+        ...Object.keys(byIns).map(k => [`Net, ${k}`, byIns[k]]),
+        ['Charges, option legs', cb.opt || 0], ['Charges, stock legs', cb.eq || 0], ['Interest and borrow fees (inside the costs above)', fin],
+        ['Days excluded (data or ranking)', `${m.sessions_excluded} of ${m.sessions_total}`],
+      ],
+      days: dayRows, momentum: { config_hash: run.config_hash, config: cfg, imported },
+    };
+    return out;
+  }
+
   /** The spec and account a leg-engine run uses. The account owns brokerage, so the engine's cost lines use the same
    *  figure and the two reconcile; the leg engine's margin defaults to the hedged estimate. */
   function legsSetup(p) {
@@ -413,7 +465,7 @@
    *  phase('ledger') when the engine has finished and the account is being booked }. */
   let hooks = null;
   function run(p, sessions, h) {
-    const fn = ({ straddle, orb, fourleg, ema_pullback: emaPullback, legs: legsStrategy })[p.strategy];
+    const fn = ({ straddle, orb, fourleg, momentum, ema_pullback: emaPullback, legs: legsStrategy })[p.strategy];
     if (!fn) throw new Error(`unknown strategy ${p.strategy}`);
     hooks = h || null;
     if (E.setTick) E.setTick(hooks && hooks.tick);

@@ -28,7 +28,7 @@ test('the registry: four published rule sets, then the 16 requested structures i
   // only the structures that need the next expiry are blocked, with the reason
   assert.deepEqual(REGISTRY.filter((s) => s.blocked).map((s) => s.slug), ['calendar_call', 'calendar_put', 'diagonal_call', 'diagonal_put']);
   // the four-leg model is the one strategy the optimiser refuses, and it says why
-  assert.deepEqual(REGISTRY.filter((s) => !s.optimise.ok && !s.blocked).map((s) => s.slug), ['fourleg']);
+  assert.deepEqual(REGISTRY.filter((s) => !s.optimise.ok && !s.blocked).map((s) => s.slug), ['fourleg', 'momentum']);
   const why = labStrategy('fourleg')!.optimise;
   assert.ok(!why.ok && /synthetic stock model/.test(why.why));
 });
@@ -44,6 +44,8 @@ test('published strategies reach their engines unchanged (Strategy 01 keeps its 
   }
   assert.equal(labStrategy('ema_pullback')!.syntheticOk, false);
   assert.equal(labStrategy('fourleg')!.realOk, false);
+  assert.equal(labStrategy('momentum')!.realOk, false);
+  assert.equal(labStrategy('momentum')!.syntheticOk, true);
 });
 
 test('builder defaults: every field has a default and every default a field; unused template settings are hidden', () => {

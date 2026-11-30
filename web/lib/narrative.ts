@@ -56,7 +56,7 @@ export function narrate(r: RunResult, ctx: { trades?: LedgerRow[] | null; slipPc
   for (const g of bad.slice(0, 2)) hurt.push(`Positions closed by ${exitLabel(g.reason).toLowerCase()} lost ${inr(Math.abs(g.net))} across ${g.n}.`);
   if (r.gross > 0 && r.costs > 0) hurt.push(`Charges of ${inr(r.costs)} took ${((100 * r.costs) / r.gross).toFixed(0)}% of the ${inr(r.gross)} gross profit.`);
   else if (r.costs > 0) hurt.push(`Charges of ${inr(r.costs)} came on top of a gross result of ${inr(r.gross, { sign: true })}.`);
-  if (ctx.slipPct != null) hurt.push(`Slippage of ${ctx.slipPct}% per fill (double on stops) is already inside every fill price; it is not broken out as a separate rupee figure.`);
+  if (ctx.slipPct != null && Number.isFinite(ctx.slipPct)) hurt.push(`Slippage of ${ctx.slipPct}% per fill (double on stops) is already inside every fill price; it is not broken out as a separate rupee figure.`);
   if (r.worst < 0) hurt.push(`The worst single ${r.unit} lost ${inr(Math.abs(r.worst))}.`);
   if (rep && Number(rep.risk.max_drawdown) > 0) {
     const from = rep.risk.drawdown_from, to = rep.risk.drawdown_to;
