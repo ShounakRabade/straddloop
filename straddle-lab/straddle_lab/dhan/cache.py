@@ -49,7 +49,7 @@ class Series:
 
     def describe(self) -> str:
         if self.kind == "idx":
-            return f"{self.underlying} index {self.interval}m"
+            return f"{self.underlying} daily" if self.interval == 0 else f"{self.underlying} index {self.interval}m"
         return f"{self.underlying} {self.expiry_flag} code{self.expiry_code} {self.label:>6s} {self.opt_type} {self.interval}m"
 
 

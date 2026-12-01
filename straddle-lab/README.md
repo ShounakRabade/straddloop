@@ -24,6 +24,7 @@ model, fill rounding, Black-Scholes, metrics conventions and chart set:
 
 **Real data: Dhan.** `straddle_lab/dhan/` downloads DhanHQ's expired-options candles into a local cache,
 checks them, converts them to the lab's format and backtests any date range. See `docs/DHAN_DATA.md`.
+`python -m straddle_lab.dhan momentum-data` pulls the stock data for Strategy 4 and writes the dataset the website Lab imports (`docs/DHAN_DATA.md` section 8).
 
 **No historical market data ships with the lab.** The sandbox it was built in could not reach
 NSE or any data vendor, so every number you see before importing your own data comes from a

@@ -93,6 +93,12 @@ def index_body(s: Series, frm: str, to_excl: str, style: BodyStyle = BodyStyle()
             "fromDate": f"{frm} 09:00:00", "toDate": f"{to_excl} 09:00:00"}
 
 
+def daily_body(s: Series, frm: str, to_excl: str, style: BodyStyle = BodyStyle()) -> dict:
+    """POST /charts/historical: one daily candle per trading day (interval 0 marks a daily series in the cache)."""
+    return {"securityId": style.sid(s.security_id), "exchangeSegment": s.segment, "instrument": s.instrument,
+            "expiryCode": 0, "oi": False, "fromDate": frm, "toDate": to_excl}
+
+
 def _col(block: dict, key: str, n: int):
     v = block.get(key)
     if v is None or len(v) == 0:
@@ -144,10 +150,14 @@ class Downloader:
                                     "Run the same command tomorrow to continue; nothing is lost.")
         self.cache.bump_requests(today)
 
-    def todo(self, series: list[Series], start: date, end_incl: date) -> list[tuple[Series, str, str, list[str]]]:
-        days = weekdays(start, end_incl)
+    def todo(self, series: list[Series], start: date, end_incl: date,
+             only_days: dict[Series, set[str]] | None = None) -> list[tuple[Series, str, str, list[str]]]:
+        """only_days: for the named series, request just these weekdays (the stock momentum pull asks for
+        a stock's bars only on the days it was picked)."""
+        all_days = weekdays(start, end_incl)
         jobs = []
         for s in series:
+            days = [d for d in all_days if d in only_days[s]] if only_days and s in only_days else all_days
             st = self.cache.fetch_status(self.cache.series_id(s))
             missing = [d for d in days if d not in st or (self.refetch_errors and st[d][0] == "error")
                        or (self.refetch_empty and st[d][0] == "empty")]
@@ -157,8 +167,8 @@ class Downloader:
                 jobs += [(s, frm, to, ds) for frm, to, ds in plan_windows(missing, IDX_WINDOW_DAYS)]
         return jobs
 
-    def run(self, series: list[Series], start: date, end_incl: date) -> dict:
-        jobs = self.todo(series, start, end_incl)
+    def run(self, series: list[Series], start: date, end_incl: date, only_days: dict[Series, set[str]] | None = None) -> dict:
+        jobs = self.todo(series, start, end_incl, only_days)
         total = len(jobs)
         summary = {"windows_planned": total, "windows_done": 0, "bars": 0, "request_errors": 0, "stopped": None}
         if not total:
@@ -172,8 +182,10 @@ class Downloader:
         try:
             for k, (s, frm, to, ds) in enumerate(jobs, 1):
                 sid = self.cache.series_id(s)
-                endpoint = "/charts/rollingoption" if s.kind == "opt" else "/charts/intraday"
-                body = option_body(s, frm, self.style) if s.kind == "opt" else index_body(s, frm, to, self.style)
+                daily = s.kind == "idx" and s.interval == 0
+                endpoint = "/charts/rollingoption" if s.kind == "opt" else ("/charts/historical" if daily else "/charts/intraday")
+                body = (option_body(s, frm, self.style) if s.kind == "opt"
+                        else daily_body(s, frm, to, self.style) if daily else index_body(s, frm, to, self.style))
                 try:
                     payload = self.client.post(endpoint, body)
                 except RequestError as e:

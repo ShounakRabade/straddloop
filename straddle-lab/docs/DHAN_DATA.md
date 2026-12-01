@@ -160,3 +160,49 @@ not in this data. Use bhavcopy files for four-leg.
 * Rolling (ATM-relative) data: a fixed contract is visible only while within the window of the current ATM.
 * No bid/ask. Volume and OI are kept; zero-volume bars may carry stale prices.
 * Five years of history. BSE (SENSEX) bhavcopies are not read; use `--expiries-csv` for SENSEX.
+
+## 8. Stock data for Strategy 4 (previous-day gainers / losers)
+
+`python -m straddle_lab.dhan momentum-data` builds the dataset the website Lab imports. It uses the same client,
+cache, rate limiter and token handling as everything above, and adds the stock endpoints:
+
+| Data | Dhan endpoint | Asked for |
+|---|---|---|
+| Daily candles | `POST /v2/charts/historical` (NSE_EQ, EQUITY) | every F&O stock, for ranking |
+| 1-minute stock candles | `POST /v2/charts/intraday` (NSE_EQ, EQUITY) | only the stock-days the ranking picks |
+| ATM CE/PE candles | `POST /v2/charts/rollingoption` (NSE_FNO, OPTSTK, MONTH, code 1, ATM) | only the stock-days the ranking picks |
+
+The ranking is the engine's own (`rank_universe`), so only stock-days that can be traded are downloaded: top K
+gainers and K losers of the top N by previous-day turnover. Stock options are monthly, so expiry code 1 is the
+nearest monthly expiry. The F&O stock list and each stock's security id come from Dhan's public scrip master
+(`api-scrip-master.csv`, downloaded without a token, or pass `--scrip-master FILE`).
+
+```bash
+# 1. token in .env (DHAN_ACCESS_TOKEN, DHAN_CLIENT_ID), then a few live calls to confirm Dhan answers
+python -m straddle_lab.dhan momentum-data --check
+
+# 2. a small pull first: 3 weeks, 12 stocks
+python -m straddle_lab.dhan momentum-data --from 2026-10-12 --to 2026-10-30 --top-n 12 --k 3 --symbols RELIANCE,TCS,HDFCBANK,INFY,ICICIBANK,SBIN,ITC,LT,AXISBANK,KOTAKBANK,BHARTIARTL,MARUTI
+
+# 3. the real one (resumable: run it again after any stop)
+python -m straddle_lab.dhan momentum-data --from 2026-04-01 --to 2026-10-30 --top-n 50 --k 5
+```
+
+It prints the validator's verdict and writes `data/dhan_momentum/` with the three CSVs and `dataset.json`. In the
+Lab: Gainers / losers, Data & period, Import a validated dataset. `--top-n` and `--k` must match what you then
+run in the Lab (a larger K needs a new pull; the cache makes that cheap). Use `--no-options` to trade the stock
+itself.
+
+**What it does not know, and how it says so** (the dataset's label lists these):
+
+* Turnover is close x volume of the daily candle, not the exchange's traded value.
+* Price bands are not in the data, so circuit exclusion has nothing to work with (the report warns).
+* Lot sizes are the scrip master's CURRENT lot. Lots change; pass `--lot-sizes-csv` (symbol, expiry, lot_size, exact
+  expiry match) for the history, or check against bhavcopies before trusting P&L.
+* Expiry dates follow the monthly weekday rule (last Tuesday from Sep 2025, last Thursday before). Pass
+  `--expiries-csv` to replace it.
+* On an expiry day only the nearest expiry is downloaded, so an option leg that day is excluded (the engine's
+  "skip on expiry day" would need the next expiry).
+* The stock endpoints follow Dhan's published request shapes. They were tested against an offline fake, not live
+  (api.dhan.co is unreachable from the build environment). `momentum-data --check` is the first thing to run: it
+  prints Dhan's exact answer if a request is refused.

@@ -10,6 +10,7 @@
   import-bhavcopy / fetch-bhavcopy   real expiry dates and lot sizes from NSE F&O bhavcopies
   expiry-table  write the expiries and lot sizes in use to a CSV you can check and pass back
   backtest  run straddle / orb / fourleg straight from the cache over any date range
+  momentum-data  stock data for the gainers/losers strategy: ranks, downloads, validates, writes dataset.json for the Lab
 
 The token is read from DHAN_ACCESS_TOKEN (environment or .env). It is never printed or stored.
 """
@@ -568,6 +569,71 @@ def cmd_backtest(args) -> int:
     return 0
 
 
+def cmd_momentum_data(args) -> int:
+    from . import stocks as S
+    from ..momentum import make_mom_config
+    cache = Cache(args.cache)
+    master = S.load_scrip_master(args.scrip_master)
+    universe = S.fo_stocks(master)
+    if args.symbols:
+        want = [x.strip().upper() for x in args.symbols.split(",") if x.strip()]
+        unknown = [x for x in want if x not in universe]
+        if unknown:
+            raise SystemExit(f"Not F&O stocks in the scrip master: {unknown}")
+        universe = {k: universe[k] for k in want}
+    print(f"{len(universe)} F&O stocks with a security id.")
+    client = _client(args)
+    if args.check:
+        return _momentum_check(args, client, cache, universe)
+    start, end = date.fromisoformat(args.date_from), min(date.fromisoformat(args.date_to), date.today() - timedelta(days=1))
+    cfg = make_mom_config({"universe_n": args.top_n, "k": args.k, "exclude_circuit": False,
+                           "instrument": "stock" if args.no_options else "options"})
+    lots = S.read_lot_table(args.lot_sizes_csv) if args.lot_sizes_csv else None
+    expiries = read_expiries_csv(args.expiries_csv)[0] if args.expiries_csv else None
+    res = S.build_stock_dataset(client, cache, universe, start, end, cfg, args.out, with_options=not args.no_options,
+                                keep_raw=args.keep_raw, lots=lots, expiries=expiries,
+                                style=BodyStyle(args.security_id_as or "str", args.interval_as or "str"))
+    if res["stopped"]:
+        print("STOPPED:", res["stopped"])
+        return 2
+    rep = res["report"]
+    print(f"\nData check: {rep['verdict']}  ({res['stock_days']} stock-days over {res['picked_days']} ranked days)")
+    for c in rep["checks"]:
+        if c["level"] in ("FAIL", "WARN"):
+            print(f"  {c['level']}  {c['check']}: {c['detail']}")
+    for n in res["notes"]:
+        print("  note:", n)
+    if "dataset" in res:
+        print(f"\nWrote {res['dataset']}. In the Lab: Gainers / losers > Data & period > Import a validated dataset.")
+    if rep["verdict"] == "FAIL":
+        print("The validator FAILED this data: the Lab will refuse it unless you choose 'Run anyway' (then labelled DATA FLAGGED).")
+    return 0 if rep["verdict"] != "FAIL" else 3
+
+
+def _momentum_check(args, client, cache, universe) -> int:
+    """A few live calls on one stock, printing Dhan's exact answer to each. Nothing is stored except the cache."""
+    from . import stocks as S
+    sym = next(iter(universe))
+    st = universe[sym]
+    end = date.today() - timedelta(days=1)
+    while end.weekday() >= 5:
+        end -= timedelta(days=1)
+    start = end - timedelta(days=21)
+    dl = Downloader(cache, client, keep_raw=False, style=BodyStyle(args.security_id_as or "str", args.interval_as or "str"))
+    ok = True
+    for what, series, a in (("daily candles", [S.daily_series(st)], start), ("1-minute candles, one day", [S.minute_series(st)], end)):
+        r = dl.run(series, a, end)
+        got = r["bars"]
+        print(f"CHECK {sym} {what}: {got} bars" + (f" | STOPPED: {r['stopped']}" if r["stopped"] else ""))
+        ok = ok and got > 0 and not r["stopped"]
+    u = resolve_underlying(sym, st.security_id)
+    r = dl.run(option_series(u, "MONTH", 1, ["ATM"], 1), end, end)
+    print(f"CHECK {sym} ATM options, one day: {r['bars']} bars" + (f" | STOPPED: {r['stopped']}" if r["stopped"] else ""))
+    ok = ok and r["bars"] > 0
+    print("Everything answered." if ok else "Something came back empty or was refused: send me the lines above.")
+    return 0 if ok else 2
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m straddle_lab.dhan", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -639,11 +705,28 @@ def main(argv=None) -> int:
     p.add_argument("--day-type", default="all", choices=["all", "expiry", "non_expiry"])
     p.add_argument("--config", help="JSON parameter overrides")
     p.add_argument("--out", default="results/dhan")
+    p = sub.add_parser("momentum-data", help="stock data for the gainers/losers strategy -> dataset.json for the Lab")
+    p.add_argument("--from", dest="date_from", required=False, help="first trading day, YYYY-MM-DD")
+    p.add_argument("--to", dest="date_to", required=False, help="last trading day, YYYY-MM-DD")
+    p.add_argument("--top-n", type=int, default=50, help="liquidity universe: top N by previous-day turnover")
+    p.add_argument("--k", type=int, default=5, help="gainers and losers per day")
+    p.add_argument("--symbols", help="only these F&O stocks, comma separated (a quick sample)")
+    p.add_argument("--scrip-master", help="path to Dhan's api-scrip-master.csv (default: download it)")
+    p.add_argument("--lot-sizes-csv", help="symbol, expiry, lot_size rows (exact expiry match); default: scrip master's CURRENT lot")
+    p.add_argument("--expiries-csv", help="explicit monthly expiry dates (column 'expiry'); default: monthly weekday rule")
+    p.add_argument("--no-options", action="store_true", help="trade the stock itself: skip the option candles and validate for stock mode")
+    p.add_argument("--keep-raw", action="store_true", help="archive every raw response in the cache")
+    p.add_argument("--check", action="store_true", help="a few live calls on one stock to confirm Dhan answers, then stop")
+    p.add_argument("--cache", default=DEFAULT_CACHE)
+    p.add_argument("--out", default=os.path.join("data", "dhan_momentum"))
+    _req_args(p)
     args = ap.parse_args(argv)
+    if args.cmd == "momentum-data" and not args.check and not (args.date_from and args.date_to):
+        ap.error("momentum-data needs --from and --to (or --check)")
     try:
         return {"import-bhavcopy": cmd_import_bhavcopy, "fetch-bhavcopy": cmd_fetch_bhavcopy, "expiry-table": cmd_expiry_table,
                 "diagnose": cmd_diagnose, "probe": cmd_probe, "download": cmd_download, "sample": cmd_sample, "status": cmd_status,
-                "quality": cmd_quality, "convert": cmd_convert, "backtest": cmd_backtest}[args.cmd](args)
+                "quality": cmd_quality, "convert": cmd_convert, "backtest": cmd_backtest, "momentum-data": cmd_momentum_data}[args.cmd](args)
     except AuthError as e:
         print("STOPPED:", e, file=sys.stderr)
         return 2
