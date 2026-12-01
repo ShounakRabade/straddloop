@@ -58,13 +58,13 @@ export function useLab() {
 
   useEffect(() => { start(); return () => worker.current?.terminate(); }, [start]);
 
-  const run = useCallback((params: Params, days?: DayRef[]) => {
+  const run = useCallback((params: Params, days?: DayRef[], extra?: Record<string, unknown>) => {
     latest.current += 1;
     const lot = Number(params.lot_size) || 0;
     for (const d of days ?? []) if (d.buf) held.current.add(keyOf(d.path, lot));
     setState((s) => ({ ...s, status: 'running', error: null, code: null, paths: null, progress: null }));
     const transfer = (days ?? []).flatMap((d) => (d.buf ? [d.buf] : []));
-    worker.current?.postMessage({ id: latest.current, params, days }, transfer);
+    worker.current?.postMessage({ id: latest.current, params, days, ...extra }, transfer);
   }, []);
   /** Whether the engine already holds this day (decoded for this lot size), so its file need not be sent. */
   const holds = useCallback((path: string, lot: number) => held.current.has(keyOf(path, lot)), []);

@@ -10,7 +10,7 @@ import type { RunResult } from '@/lib/types';
 
 export function DataStatus({ real, local, r, slip, brokerage, seriesName, syn, family, onSwitch }: {
   real: boolean; local: number | null; r: RunResult | null; slip: number; brokerage: number; seriesName: string;
-  syn: { days: number; seed: number; iv: number; months?: number; fourleg: boolean; momentum?: boolean }; family: 'engine' | 'builder';
+  syn: { days: number; seed: number; iv: number; months?: number; fourleg: boolean; momentum?: boolean; imported?: { label: string; verdict: string; flagged: boolean } | null }; family: 'engine' | 'builder';
   onSwitch: { label: string; go: () => void } | null;
 }) {
   const [open, setOpen] = useState(false);
@@ -28,6 +28,12 @@ export function DataStatus({ real, local, r, slip, brokerage, seriesName, syn, f
     ['Charges', `STT, exchange, SEBI, stamp duty and GST at the rates in force on each trade date; brokerage ₹${brokerage} an order. Cash settlement at expiry pays STT on in-the-money long options only.`],
     ['Margin', family === 'builder' ? 'Estimated: the worst loss of the open legs over a ± move of the index, plus exposure margin. Not SPAN, not your broker’s figure.' : 'Estimated as a share of the notional of each short option. Not SPAN, not your broker’s figure.'],
     ['Use', 'A research tool. Nothing here is investment advice; Straddloop places no orders.'],
+  ] : syn.momentum && syn.imported ? [
+    ['Data', `${syn.imported.label}: a dataset you imported. The Python validator checked it before export and rated it ${syn.imported.verdict}${syn.imported.flagged ? '; you chose to run on it anyway, so every result is labelled DATA FLAGGED' : ''}. This page does not re-check it.`],
+    ['Ranking', 'The top N by previous-day turnover, then the top K gainers and K losers by previous-day move, with circuit-locked stocks dropped, from the dataset’s own daily rows. Monday ranks on Friday.'],
+    ['Fills and costs', 'At the bar’s open from the dataset, with slippage against you. Options use the shared charge schedule; stock trades use equity charges plus interest on the borrowed part and an optional borrow fee on shorts.'],
+    ['Gaps', 'A missing bar or option quote excludes that day or leg; nothing is estimated. Excluded days are listed under Sessions.'],
+    ['Use', 'Only as good as the file. No bid/ask history, so fills are optimistic. Research tool, not advice.'],
   ] : syn.momentum ? [
     ['Data', `An imaginary universe of stocks with 1-minute bars, previous-day closes and turnover, and ATM options priced from a model. Seed ${syn.seed}, ${syn.days} sessions, dated in 2099. The names are not real.`],
     ['Ranking', 'The top N by previous-day turnover, then the top K gainers and K losers by previous-day move, with circuit-locked stocks dropped. Monday ranks on Friday.'],
@@ -47,11 +53,11 @@ export function DataStatus({ real, local, r, slip, brokerage, seriesName, syn, f
   return (
     <div className="ds" data-kind={real ? 'real' : 'synthetic'}>
       <div className="ds-line">
-        <span className="stamp2">{real ? 'Real data' : 'Synthetic'}</span>
+        <span className="stamp2">{real ? 'Real data' : syn.imported ? (syn.imported.flagged ? 'DATA FLAGGED' : 'Imported data') : 'Synthetic'}</span>
         <span className="ds-txt">
           {real
             ? <>NIFTY {seriesName} · Dhan 1-min{d ? <> · {shortDate(d.from)} – {shortDate(d.to)} ({d.days})</> : null} · slip {slip}% · <b>no bid/ask: fills optimistic</b></>
-            : syn.momentum ? <>Imaginary stock universe · dates in 2099 · <b>not evidence about real stocks</b></> : syn.fourleg ? <>Four imaginary stocks · not evidence about real stocks</> : <>Imaginary NIFTY-like market · dates in 2099 · <b>not evidence about NIFTY</b></>}
+              : syn.momentum && syn.imported ? <>{syn.imported.label} · data check {syn.imported.verdict} · <b>no bid/ask: fills optimistic</b></> : syn.momentum ? <>Imaginary stock universe · dates in 2099 · <b>not evidence about real stocks</b></> : syn.fourleg ? <>Four imaginary stocks · not evidence about real stocks</> : <>Imaginary NIFTY-like market · dates in 2099 · <b>not evidence about NIFTY</b></>}
         </span>
         <button type="button" className="qlink" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>{open ? 'Hide assumptions' : 'Assumptions'}</button>
         {onSwitch && <button type="button" className="qlink" onClick={onSwitch.go}>{onSwitch.label}</button>}

@@ -11,6 +11,7 @@ importScripts('/engine/engine.js', '/engine/fourleg_engine.js', '/engine/momentu
 const compute = self.makeStraddloopCompute(self.StraddleEngine, self.FourLegEngine, self.StraddloopLedger, self.StraddloopLegs, self.MomentumEngine);
 const D = self.StraddloopDayFile;
 const A = self.StraddloopAnalytics;
+let momentumData = null;      // the imported validated dataset { ds, report, label } of Strategy 05 (null = none held)
 let lastData = null;          // result.data of the latest run (null = synthetic)
 const cancelled = new Set();  // research request ids the page has cancelled
 const MAX_SESSIONS = 600;     // about 0.65 MB each decoded (real data)
@@ -112,6 +113,7 @@ function progressFor(id) {
 
 self.onmessage = async (ev) => {
   const { id, params, days, replay, exportKind, inspect } = ev.data;
+  if (ev.data.momentum !== undefined) momentumData = ev.data.momentum;
   if (ev.data.cancelResearch != null) { cancelled.add(ev.data.cancelResearch); return; }
   if (ev.data.rolling) {
     try { self.postMessage({ id, ok: true, rolling: await rolling(id, ev.data.rolling) }); }
@@ -148,6 +150,13 @@ self.onmessage = async (ev) => {
       if (result.days && result.days.length !== sessions.length) throw new Error(`internal: ${sessions.length} days loaded but ${result.days.length} day outcomes`);
       lastData = result.data;
       evicted = evict(got.keys);
+    } else if (params.strategy === 'momentum' && params.mom_source === 'imported') {
+      if (!momentumData) { const e = new Error('The imported dataset is no longer loaded in the engine. Press Run again to send it.'); e.code = 'MISSING'; throw e; }
+      const verdict = momentumData.report && momentumData.report.verdict, force = params.mom_force === true;
+      // a dataset the Python validator failed is refused here too, whatever the page sent (rules: docs/MOMENTUM_RULES.md)
+      if (verdict === 'FAIL' && !force) throw new Error('The Python data check failed this dataset, so the backtest was refused. Fix the data, or run anyway to label the result DATA FLAGGED.');
+      result = compute.run(params, { momentum: momentumData.ds, info: { label: momentumData.label, verdict, flagged: verdict === 'FAIL' } }, hooks);
+      lastData = null;
     } else {
       // never a silent stand-in: a run that asked for real dates must bring its day files
       if (params.data_from || params.range_key) throw new Error('internal: a real-data run arrived without its day files; nothing was run.');

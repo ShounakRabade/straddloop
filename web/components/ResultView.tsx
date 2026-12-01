@@ -9,7 +9,7 @@ export const unitWord = (r: RunResult, n = 1) => (r.unit === 'day' ? (n === 1 ? 
 /** One plain-language reading of a run: what the interval does and does not allow you to say. */
 export function verdict(r: RunResult): { head: string; body: string } {
   const [lo, hi] = r.ci ?? [r.avg, r.avg], range = `${inr(lo, { sign: true })} to ${inr(hi, { sign: true })}`;
-  const sample = r.data ? 'these real NIFTY days' : 'this synthetic sample';
+  const sample = r.data ? 'these real NIFTY days' : r.momentum?.data ? 'this imported dataset' : 'this synthetic sample';
   const fills = r.data ? ' Fills come from 1-minute candles with no bid/ask, so real trading would likely do worse.' : '';
   if (!r.traded) return { head: 'No trades were taken.', body: 'With these settings the entry rule never passed. Loosen a filter or lengthen the sample.' };
   if (r.traded < 2 || !r.ci) return { head: 'One trade is not evidence.', body: `Widen the date range: a single ${unitWord(r)} cannot show whether the rule has an edge.${fills}` };

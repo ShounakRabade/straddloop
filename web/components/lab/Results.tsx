@@ -137,7 +137,7 @@ export function Exec({ r, busy, baseline }: { r: RunResult; busy: boolean; basel
 
 /** One plain sentence for the top of the overview. */
 export function verdictLine(r: RunResult, real: boolean): string {
-  const sample = real ? 'these real NIFTY days' : 'this synthetic sample';
+  const sample = real ? 'these real NIFTY days' : r.momentum?.data ? 'this imported dataset' : 'this synthetic sample';
   if (!r.traded) return 'No trades were taken with these settings.';
   if (r.traded < 2 || !r.ci) return `One traded ${r.unit} is not evidence either way.`;
   const [lo, hi] = r.ci;
