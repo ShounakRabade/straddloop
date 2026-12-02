@@ -23,7 +23,8 @@ def load_dotenv(*paths: Path) -> None:
 
 def default_env_paths() -> list[Path]:
     lab_root = Path(__file__).resolve().parents[2]
-    return [Path.cwd() / ".env", lab_root / ".env"]
+    # the folder you run from, the lab folder, and the repository root (where the main app's .env lives)
+    return [Path.cwd() / ".env", lab_root / ".env", lab_root.parent / ".env"]
 
 
 def get_credentials() -> tuple[str, str]:

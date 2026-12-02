@@ -141,3 +141,15 @@ def test_stock_mode_needs_no_option_candles(tmp_path, master):
     res, fake, cache, cfg = pull(tmp_path, master, instrument="stock", with_options=False)
     assert not any(ep == "/charts/rollingoption" for ep, _ in fake.calls)
     assert res["report"]["verdict"] != "FAIL"
+
+
+def test_the_token_is_also_read_from_the_repository_root_env(tmp_path, monkeypatch):
+    from straddle_lab.dhan import envfile
+    paths = envfile.default_env_paths()
+    root = paths[1].parent.parent
+    assert paths[2] == root / ".env", "the repository root's .env is searched after the lab folder's"
+    (tmp_path / ".env").write_text('DHAN_ACCESS_TOKEN="from-root-env-123456"\nDHAN_CLIENT_ID=42\n')
+    monkeypatch.delenv("DHAN_ACCESS_TOKEN", raising=False)
+    monkeypatch.delenv("DHAN_CLIENT_ID", raising=False)
+    monkeypatch.setattr(envfile, "default_env_paths", lambda: [tmp_path / ".env"])
+    assert envfile.get_credentials() == ("from-root-env-123456", "42")
